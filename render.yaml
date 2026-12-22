@@ -4,6 +4,11 @@ services:
     runtime: node
     buildCommand: npm install && npm run build
     startCommand: node dist/main
+    # Persistent disk so uploaded drawings/reports survive redeploys (requires a paid Render plan)
+    disk:
+      name: uploads
+      mountPath: /var/data
+      sizeGB: 5
     healthCheckPath: /api
     envVars:
       - key: NODE_ENV
@@ -12,6 +17,11 @@ services:
         value: "true"
       - key: JWT_EXPIRES_IN
         value: 1d
+      # Set RUN_MIGRATIONS=true once the baseline migration exists (see docs/DATABASE.md)
+      - key: RUN_MIGRATIONS
+        value: "false"
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET

@@ -32,8 +32,10 @@ import { UsersModule } from './users/users.module';
           url: config.getOrThrow<string>('DATABASE_URL'),
           ssl: config.get('DB_SSL') === 'false' ? false : { rejectUnauthorized: false },
           autoLoadEntities: true,
-          // TODO: replace with migrations before go-live (Phase 4)
+          // Schema changes in production go through migrations (npm run migration:run).
           synchronize: !isProd,
+          migrations: [__dirname + '/migrations/*{.ts,.js}'],
+          migrationsRun: config.get('RUN_MIGRATIONS') === 'true',
         };
       },
     }),

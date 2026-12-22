@@ -16,7 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { mkdirSync } from 'fs';
-import { extname, join } from 'path';
+import { isAbsolute, extname, join } from 'path';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { diskStorage } = require('multer') as {
   diskStorage: (opts: {
@@ -29,7 +29,13 @@ import type { AuthUser } from '../auth/auth.guards';
 import { CreateActivityDto, CreateProjectDto, UpdateProjectDto } from './projects.dto';
 import { ProjectsService } from './projects.service';
 
-const uploadDir = join(process.cwd(), 'uploads');
+// UPLOAD_DIR must point to persistent storage in production (e.g. a Render disk mount).
+const configuredDir = process.env.UPLOAD_DIR;
+const uploadDir = configuredDir
+  ? isAbsolute(configuredDir)
+    ? configuredDir
+    : join(process.cwd(), configuredDir)
+  : join(process.cwd(), 'uploads');
 mkdirSync(uploadDir, { recursive: true });
 const simStorage = diskStorage({
   destination: uploadDir,
