@@ -13,6 +13,7 @@ import { numericTransformer } from '../common/scope';
 import { Customer } from '../customers/customer.entity';
 import { User } from '../users/user.entity';
 import { ProjectActivity } from './project-activity.entity';
+import { ProjectSimulation } from './project-simulation.entity';
 
 @Entity('projects')
 export class Project {
@@ -78,6 +79,9 @@ export class Project {
 
   @OneToMany(() => ProjectActivity, (a) => a.project)
   activities: ProjectActivity[];
+
+  @OneToMany(() => ProjectSimulation, (s) => s.project)
+  simulations: ProjectSimulation[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

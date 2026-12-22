@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
@@ -47,11 +47,50 @@ export class UsersService {
     return this.findOne(saved.id);
   }
 
-  async update(id: number, patch: { fullName?: string; role?: Role; isActive?: boolean; password?: string }) {
+  async updateMe(
+    id: number,
+    patch: { fullName?: string; email?: string; currentPassword?: string; password?: string; avatarUrl?: string | null },
+  ) {
+    const user = await this.repo
+      .createQueryBuilder('u')
+      .addSelect('u.passwordHash')
+      .where('u.id = :id', { id })
+      .getOne();
+    if (!user) throw new NotFoundException('User not found');
+
+    if (patch.password) {
+      if (!patch.currentPassword) {
+        throw new BadRequestException('Current password is required to set a new password');
+      }
+      const valid = await bcrypt.compare(patch.currentPassword, user.passwordHash);
+      if (!valid) {
+        throw new BadRequestException('Current password is incorrect');
+      }
+    }
+
+    return this.update(id, {
+      fullName: patch.fullName,
+      email: patch.email,
+      password: patch.password,
+      avatarUrl: patch.avatarUrl,
+    });
+  }
+
+  async update(
+    id: number,
+    patch: { fullName?: string; email?: string; role?: Role; isActive?: boolean; password?: string; avatarUrl?: string | null },
+  ) {
     const user = await this.findOne(id);
     if (patch.fullName !== undefined) user.fullName = patch.fullName;
+    if (patch.email !== undefined && patch.email.toLowerCase() !== user.email.toLowerCase()) {
+      if (await this.repo.exists({ where: { email: patch.email.toLowerCase() } })) {
+        throw new ConflictException('Username/Email already in use');
+      }
+      user.email = patch.email.toLowerCase();
+    }
     if (patch.role !== undefined) user.role = patch.role;
     if (patch.isActive !== undefined) user.isActive = patch.isActive;
+    if (patch.avatarUrl !== undefined) user.avatarUrl = patch.avatarUrl;
     if (patch.password) user.passwordHash = await bcrypt.hash(patch.password, 10);
     await this.repo.save(user);
     return this.findOne(id);

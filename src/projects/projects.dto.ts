@@ -26,6 +26,8 @@ export class CreateProjectDto {
   @IsOptional() @IsInt() @Min(0) @Max(100) progressPercentage?: number;
   @IsOptional() @IsString() lostReason?: string;
   @IsOptional() @IsDateString() nextFollowUpDate?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(200) simulationCount?: number;
+  @IsOptional() @IsArray() @IsString({ each: true }) simulationTitles?: string[];
 }
 
 export class UpdateProjectDto {
@@ -39,6 +41,8 @@ export class UpdateProjectDto {
   @IsOptional() @IsInt() @Min(0) @Max(100) progressPercentage?: number;
   @IsOptional() @IsString() lostReason?: string;
   @IsOptional() @IsDateString() nextFollowUpDate?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(200) simulationCount?: number;
+  @IsOptional() @IsArray() @IsString({ each: true }) simulationTitles?: string[];
 }
 
 export class CreateActivityDto {

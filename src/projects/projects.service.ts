@@ -5,16 +5,22 @@ import type { AuthUser } from '../auth/auth.guards';
 import { ownerScope } from '../common/scope';
 import { Stage, STAGE_PROGRESS } from '../common/stages';
 import { CustomersService } from '../customers/customers.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ProjectActivity } from './project-activity.entity';
+import { ProjectSimulation } from './project-simulation.entity';
 import { Project } from './project.entity';
 import { CreateProjectDto, UpdateProjectDto } from './projects.dto';
+import { SimulationReport } from './simulation-report.entity';
 
 @Injectable()
 export class ProjectsService {
   constructor(
     @InjectRepository(Project) private readonly repo: Repository<Project>,
     @InjectRepository(ProjectActivity) private readonly activities: Repository<ProjectActivity>,
+    @InjectRepository(ProjectSimulation) private readonly simulations: Repository<ProjectSimulation>,
+    @InjectRepository(SimulationReport) private readonly reports: Repository<SimulationReport>,
     private readonly customers: CustomersService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Shared by list and export/dashboard: applies the row-ownership lock. */
@@ -23,6 +29,10 @@ export class ProjectsService {
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.customer', 'customer')
       .leftJoinAndSelect('customer.pics', 'pics')
+      .leftJoinAndSelect('p.simulations', 'simulations')
+      .leftJoinAndSelect('simulations.reports', 'reports')
+      .leftJoin('simulations.assignedTo', 'simAssignee')
+      .addSelect(['simAssignee.id', 'simAssignee.fullName'])
       .leftJoin('p.owner', 'owner')
       .addSelect(['owner.id', 'owner.fullName']);
     const scope = ownerScope(user, filters.ownerId);
@@ -33,7 +43,7 @@ export class ProjectsService {
         s: `%${filters.search}%`,
       });
     }
-    return qb.orderBy('p.updatedAt', 'DESC').addOrderBy('pics.picOrder', 'ASC');
+    return qb.orderBy('p.updatedAt', 'DESC').addOrderBy('pics.picOrder', 'ASC').addOrderBy('simulations.simulationNumber', 'ASC').addOrderBy('reports.version', 'ASC');
   }
 
   findAll(user: AuthUser, filters: { ownerId?: number; stage?: string; search?: string }) {
@@ -83,7 +93,17 @@ export class ProjectsService {
       }),
     );
     await this.repo.update(saved.id, { projectCode: `QLUX-P${String(saved.id).padStart(4, '0')}` });
-    return this.findOne(user, saved.id);
+    if (dto.simulationCount && dto.simulationCount > 0) {
+      await this.syncSimulations(saved.id, dto.simulationCount, dto.simulationTitles);
+    }
+    const createdProject = await this.findOne(user, saved.id);
+    const bdName = createdProject.owner?.fullName || 'BD';
+    await this.notifications.notifyRole(
+      'IOT',
+      'New Project Added',
+      `${bdName} added "${dto.projectName}" (${dto.simulationCount ?? 0} simulations).`,
+    );
+    return createdProject;
   }
 
   async update(user: AuthUser, id: number, dto: UpdateProjectDto) {
@@ -106,7 +126,12 @@ export class ProjectsService {
         dto.progressPercentage ?? (stageChanged ? STAGE_PROGRESS[stage as Stage] : project.progressPercentage),
     };
     const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    await this.repo.update(id, clean);
+    if (Object.keys(clean).length > 0) {
+      await this.repo.update(id, clean);
+    }
+    if (dto.simulationCount !== undefined) {
+      await this.syncSimulations(id, dto.simulationCount);
+    }
     return this.findOne(user, id);
   }
 
@@ -123,5 +148,215 @@ export class ProjectsService {
     );
     const full = await this.activities.findOneOrFail({ where: { id: saved.id }, relations: { user: true } });
     return { ...full, user: { id: full.user.id, fullName: full.user.fullName } };
+  }
+
+  private async syncSimulations(projectId: number, targetCount: number, titles?: string[]) {
+    const existing = await this.simulations.find({
+      where: { projectId },
+      order: { simulationNumber: 'ASC' },
+    });
+    if (targetCount > existing.length) {
+      const toAdd: ProjectSimulation[] = [];
+      for (let i = existing.length + 1; i <= targetCount; i++) {
+        toAdd.push(
+          this.simulations.create({
+            projectId,
+            simulationNumber: i,
+            title: titles?.[i - 1]?.trim() || `Simulation ${i}`,
+            status: 'INCOMPLETE',
+            assignedToId: null,
+          }),
+        );
+      }
+      await this.simulations.save(toAdd);
+    } else if (targetCount < existing.length) {
+      const toRemove = existing.slice(targetCount);
+      const hasClaimed = toRemove.some((s) => s.status !== 'INCOMPLETE');
+      if (hasClaimed) {
+        throw new BadRequestException('Cannot reduce simulation count below already claimed or completed simulations');
+      }
+      if (toRemove.length > 0) {
+        await this.simulations.remove(toRemove);
+      }
+    }
+  }
+
+  async findForIot(search?: string) {
+    const qb = this.repo
+      .createQueryBuilder('p')
+      .innerJoinAndSelect('p.simulations', 'simulations')
+      .leftJoinAndSelect('simulations.reports', 'reports')
+      .leftJoinAndSelect('p.customer', 'customer')
+      .leftJoin('p.owner', 'owner')
+      .addSelect(['owner.id', 'owner.fullName'])
+      .leftJoin('simulations.assignedTo', 'simAssignee')
+      .addSelect(['simAssignee.id', 'simAssignee.fullName']);
+    if (search) {
+      qb.andWhere('(p.projectName ILIKE :s OR customer.companyName ILIKE :s OR p.projectCode ILIKE :s)', {
+        s: `%${search}%`,
+      });
+    }
+    return qb.orderBy('p.updatedAt', 'DESC').addOrderBy('simulations.simulationNumber', 'ASC').addOrderBy('reports.version', 'ASC').getMany();
+  }
+
+  async claimSimulation(user: AuthUser, simId: number) {
+    const sim = await this.simulations.findOne({ where: { id: simId } });
+    if (!sim) throw new NotFoundException('Simulation not found');
+    if (sim.status !== 'INCOMPLETE' || sim.assignedToId !== null) {
+      throw new BadRequestException('Simulation is already taken or completed');
+    }
+    await this.simulations.update(simId, {
+      status: 'PENDING',
+      assignedToId: user.id,
+      claimedAt: new Date(),
+    });
+    return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true } });
+  }
+
+  async cancelSimulation(user: AuthUser, simId: number) {
+    const sim = await this.simulations.findOne({ where: { id: simId } });
+    if (!sim) throw new NotFoundException('Simulation not found');
+    if (sim.status !== 'PENDING') {
+      throw new BadRequestException('Only pending simulations can be cancelled');
+    }
+    if (user.role !== 'SUPER_ADMIN' && sim.assignedToId !== user.id) {
+      throw new ForbiddenException('You can only cancel your own simulation');
+    }
+    await this.simulations.update(simId, {
+      status: 'INCOMPLETE',
+      assignedToId: null,
+      claimedAt: null,
+    });
+    return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true } });
+  }
+
+  async uploadDrawing(user: AuthUser, simId: number, file: { originalname: string; path: string }, description?: string) {
+    const sim = await this.simulations.findOne({ where: { id: simId }, relations: { project: true } });
+    if (!sim) throw new NotFoundException('Simulation not found');
+    if (user.role === 'BD' && sim.project?.ownerId !== user.id) {
+      throw new ForbiddenException('You can only upload drawings to your own projects');
+    }
+    await this.simulations.update(simId, {
+      drawingFileName: file.originalname,
+      drawingFilePath: file.path,
+      drawingDescription: description?.trim() || null,
+    });
+    return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true, reports: true } });
+  }
+
+  async getDrawingFile(simId: number) {
+    const sim = await this.simulations.findOne({ where: { id: simId } });
+    if (!sim || !sim.drawingFilePath || !sim.drawingFileName) {
+      throw new NotFoundException('Drawing file not found');
+    }
+    return { fileName: sim.drawingFileName, filePath: sim.drawingFilePath };
+  }
+
+  async completeSimulation(
+    user: AuthUser,
+    simId: number,
+    file?: { originalname: string; path: string; mimetype?: string },
+    description?: string,
+  ) {
+    const sim = await this.simulations.findOne({ where: { id: simId }, relations: { project: true } });
+    if (!sim) throw new NotFoundException('Simulation not found');
+    if (sim.status !== 'PENDING') {
+      throw new BadRequestException('Only pending simulations can be marked completed');
+    }
+    if (user.role !== 'SUPER_ADMIN' && sim.assignedToId !== user.id) {
+      throw new ForbiddenException('You can only complete your own simulation');
+    }
+    if (!file) {
+      throw new BadRequestException('A PDF report is required to complete the simulation');
+    }
+    await this.reports.save(
+      this.reports.create({
+        simulationId: simId,
+        version: 0,
+        label: `Simulation Report ${sim.simulationNumber}`,
+        fileName: file.originalname,
+        filePath: file.path,
+        description: description?.trim() || null,
+        uploadedById: user.id,
+      }),
+    );
+    await this.simulations.update(simId, {
+      status: 'COMPLETED',
+      completedAt: new Date(),
+    });
+    return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true, reports: true } });
+  }
+
+  async reviseSimulation(
+    user: AuthUser,
+    simId: number,
+    file?: { originalname: string; path: string; mimetype?: string },
+    description?: string,
+  ) {
+    const sim = await this.simulations.findOne({ where: { id: simId }, relations: { reports: true, project: true } });
+    if (!sim) throw new NotFoundException('Simulation not found');
+    if (sim.status !== 'COMPLETED') {
+      throw new BadRequestException('Only completed simulations can be revised');
+    }
+    if (user.role !== 'SUPER_ADMIN' && sim.assignedToId !== user.id) {
+      throw new ForbiddenException('You can only revise your own simulation');
+    }
+    if (!file) {
+      throw new BadRequestException('A PDF report is required for revision');
+    }
+    const maxVersion = (sim.reports ?? []).reduce((m, r) => Math.max(m, r.version), 0);
+    const nextVersion = maxVersion + 1;
+    await this.reports.save(
+      this.reports.create({
+        simulationId: simId,
+        version: nextVersion,
+        label: `Revise ${nextVersion}`,
+        fileName: file.originalname,
+        filePath: file.path,
+        description: description?.trim() || null,
+        uploadedById: user.id,
+      }),
+    );
+    return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true, reports: true } });
+  }
+
+  async getReportFile(reportId: number) {
+    const report = await this.reports.findOne({ where: { id: reportId } });
+    if (!report) throw new NotFoundException('Report not found');
+    return { fileName: report.fileName, filePath: report.filePath };
+  }
+
+  async getIotProfileStats(userId: number) {
+    const sims = await this.simulations
+      .createQueryBuilder('s')
+      .leftJoinAndSelect('s.project', 'project')
+      .leftJoinAndSelect('project.customer', 'customer')
+      .leftJoin('project.owner', 'owner')
+      .addSelect(['owner.id', 'owner.fullName'])
+      .where('s.assignedToId = :userId', { userId })
+      .orderBy('s.updatedAt', 'DESC')
+      .getMany();
+
+    const mapSim = (s: ProjectSimulation) => ({
+      id: s.id,
+      title: s.title,
+      status: s.status,
+      claimedAt: s.claimedAt,
+      completedAt: s.completedAt,
+      projectName: s.project?.projectName ?? '',
+      projectCode: s.project?.projectCode ?? '',
+      customerName: s.project?.customer?.companyName ?? '',
+      bdName: s.project?.owner?.fullName ?? '',
+    });
+
+    const completedSimulations = sims.filter((s) => s.status === 'COMPLETED').map(mapSim);
+    const pendingSimulations = sims.filter((s) => s.status === 'PENDING').map(mapSim);
+
+    return {
+      completedCount: completedSimulations.length,
+      pendingCount: pendingSimulations.length,
+      completedSimulations,
+      pendingSimulations,
+    };
   }
 }

@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import type { AuthUser } from '../auth/auth.guards';
 import { WON_STAGES } from '../common/stages';
 import { Customer } from '../customers/customer.entity';
+import { ProjectSimulation } from '../projects/project-simulation.entity';
 import { Project } from '../projects/project.entity';
 import { ProjectsService } from '../projects/projects.service';
 import { User } from '../users/user.entity';
@@ -23,6 +24,7 @@ export class DashboardService {
     private readonly projects: ProjectsService,
     @InjectRepository(Customer) private readonly customers: Repository<Customer>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(ProjectSimulation) private readonly simulations: Repository<ProjectSimulation>,
   ) {}
 
   async summary(user: AuthUser, ownerId?: number) {
@@ -60,6 +62,25 @@ export class DashboardService {
             pipelineValue: sum(mine.filter(isActive)),
             closedWonValue: sum(mine.filter((p) => WON_STAGES.includes(p.stage as never))),
             overdueFollowUps: mine.filter((p) => isOverdue(p, today)).length,
+          };
+        });
+
+      const allSims = await this.simulations.find();
+      result.iotSummary = {
+        total: allSims.length,
+        incomplete: allSims.filter((s) => s.status === 'INCOMPLETE').length,
+        pending: allSims.filter((s) => s.status === 'PENDING').length,
+        completed: allSims.filter((s) => s.status === 'COMPLETED').length,
+      };
+      result.iotLeaderboard = owners
+        .filter((o) => o.role === 'IOT')
+        .map((o) => {
+          const mine = allSims.filter((s) => s.assignedToId === o.id);
+          return {
+            userId: o.id,
+            fullName: o.fullName,
+            pendingCount: mine.filter((s) => s.status === 'PENDING').length,
+            completedCount: mine.filter((s) => s.status === 'COMPLETED').length,
           };
         });
     }
