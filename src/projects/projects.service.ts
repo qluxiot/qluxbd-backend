@@ -102,6 +102,7 @@ export class ProjectsService {
       'IOT',
       'New Project Added',
       `${bdName} added "${dto.projectName}" (${dto.simulationCount ?? 0} simulations).`,
+      saved.id,
     );
     return createdProject;
   }

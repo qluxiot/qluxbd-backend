@@ -18,6 +18,9 @@ export class Notification {
   @Column({ name: 'is_read', default: false })
   isRead: boolean;
 
+  @Column({ name: 'project_id', type: 'int', nullable: true })
+  projectId: number | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }

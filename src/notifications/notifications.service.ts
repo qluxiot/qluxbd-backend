@@ -11,15 +11,15 @@ export class NotificationsService {
     @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
 
-  async notifyUser(userId: number, title: string, message: string) {
-    await this.repo.save(this.repo.create({ userId, title, message, isRead: false }));
+  async notifyUser(userId: number, title: string, message: string, projectId?: number) {
+    await this.repo.save(this.repo.create({ userId, title, message, projectId: projectId ?? null, isRead: false }));
   }
 
-  async notifyRole(role: Role, title: string, message: string) {
+  async notifyRole(role: Role, title: string, message: string, projectId?: number) {
     const targets = await this.users.find({ where: { role, isActive: true } });
     if (targets.length === 0) return;
     await this.repo.save(
-      targets.map((u) => this.repo.create({ userId: u.id, title, message, isRead: false })),
+      targets.map((u) => this.repo.create({ userId: u.id, title, message, projectId: projectId ?? null, isRead: false })),
     );
   }
 
