@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
+import { AppCacheService } from '../common/app-cache.service';
 import { Role, User } from './user.entity';
 
 export interface CreateUserInput {
@@ -13,10 +14,13 @@ export interface CreateUserInput {
 
 @Injectable()
 export class UsersService {
-  constructor(@InjectRepository(User) private readonly repo: Repository<User>) {}
+  constructor(
+    @InjectRepository(User) private readonly repo: Repository<User>,
+    private readonly cache: AppCacheService,
+  ) {}
 
   findAll() {
-    return this.repo.find({ order: { id: 'ASC' } });
+    return this.cache.getOrSet('users', 'all', () => this.repo.find({ order: { id: 'ASC' } }));
   }
 
   async findOne(id: number) {
@@ -45,6 +49,7 @@ export class UsersService {
       passwordHash: await bcrypt.hash(input.password, 10),
     });
     const saved = await this.repo.save(user);
+    await this.cache.invalidate('users', 'dashboard');
     return this.findOne(saved.id);
   }
 
@@ -97,6 +102,7 @@ export class UsersService {
     if (patch.avatarUrl !== undefined) user.avatarUrl = patch.avatarUrl;
     if (patch.password) user.passwordHash = await bcrypt.hash(patch.password, 10);
     await this.repo.save(user);
+    await this.cache.invalidate('users', 'dashboard');
     return this.findOne(id);
   }
 

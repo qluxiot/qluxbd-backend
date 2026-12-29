@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import ExcelJS from 'exceljs';
 import { Repository } from 'typeorm';
 import type { AuthUser } from '../auth/auth.guards';
+import { AppCacheService } from '../common/app-cache.service';
 import { WON_STAGES } from '../common/stages';
 import { Customer } from '../customers/customer.entity';
 import { ProjectSimulation } from '../projects/project-simulation.entity';
@@ -18,6 +19,8 @@ const isDue = (p: Project, today: string) =>
   isActive(p) && !!p.nextFollowUpDate && p.nextFollowUpDate <= today;
 const sum = (ps: Project[]) => ps.reduce((a, p) => a + p.projectValue, 0);
 
+const DASHBOARD_TTL_MS = 3 * 60 * 1000;
+
 @Injectable()
 export class DashboardService {
   constructor(
@@ -25,9 +28,15 @@ export class DashboardService {
     @InjectRepository(Customer) private readonly customers: Repository<Customer>,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(ProjectSimulation) private readonly simulations: Repository<ProjectSimulation>,
+    private readonly cache: AppCacheService,
   ) {}
 
-  async summary(user: AuthUser, ownerId?: number) {
+  summary(user: AuthUser, ownerId?: number) {
+    const cacheKey = `summary:${user.role}:${user.id}:owner=${ownerId ?? 'all'}`;
+    return this.cache.getOrSet('dashboard', cacheKey, () => this.computeSummary(user, ownerId), DASHBOARD_TTL_MS);
+  }
+
+  private async computeSummary(user: AuthUser, ownerId?: number) {
     const list = await this.projects.findAll(user, { ownerId });
     const today = todayMY();
     const followUps = list

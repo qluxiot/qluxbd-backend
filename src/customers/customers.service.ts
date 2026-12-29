@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import type { AuthUser } from '../auth/auth.guards';
+import { AppCacheService } from '../common/app-cache.service';
 import { ownerScope } from '../common/scope';
 import { generateCustomerCode } from '../projects/project-code';
 import { Project } from '../projects/project.entity';
@@ -17,13 +18,19 @@ export class CustomersService {
     @InjectRepository(Project) private readonly projects: Repository<Project>,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly ds: DataSource,
+    private readonly cache: AppCacheService,
   ) {}
 
   private toPics(pics: PicDto[]) {
     return pics.map((p, i) => Object.assign(new CustomerPic(), { ...p, designation: p.designation ?? null, picOrder: i + 1 }));
   }
 
-  async findAll(user: AuthUser, search?: string, ownerId?: number) {
+  findAll(user: AuthUser, search?: string, ownerId?: number) {
+    const cacheKey = `list:${user.role}:${user.id}:owner=${ownerId ?? 'all'}:q=${(search ?? '').trim().toLowerCase()}`;
+    return this.cache.getOrSet('customers', cacheKey, () => this.fetchAll(user, search, ownerId));
+  }
+
+  private async fetchAll(user: AuthUser, search?: string, ownerId?: number) {
     const qb = this.repo
       .createQueryBuilder('c')
       .leftJoinAndSelect('c.pics', 'pics')
@@ -94,6 +101,7 @@ export class CustomersService {
       );
       return saved.id;
     });
+    await this.cache.invalidate('customers', 'projects', 'dashboard');
     return this.getOwned(user, id);
   }
 
@@ -113,12 +121,14 @@ export class CustomersService {
         await m.save(this.toPics(dto.pics).map((p) => Object.assign(p, { customerId: id })));
       }
     });
+    await this.cache.invalidate('customers', 'projects', 'dashboard');
     return this.getOwned(user, id);
   }
 
   async remove(user: AuthUser, id: string) {
     await this.getOwned(user, id);
     await this.repo.delete(id);
+    await this.cache.invalidate('customers', 'projects', 'dashboard');
     return { deleted: true };
   }
 }

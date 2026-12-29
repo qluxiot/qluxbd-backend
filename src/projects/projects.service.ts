@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthUser } from '../auth/auth.guards';
+import { AppCacheService } from '../common/app-cache.service';
 import { ownerScope } from '../common/scope';
 import { Stage, STAGE_PROGRESS } from '../common/stages';
 import { CustomersService } from '../customers/customers.service';
@@ -24,6 +25,7 @@ export class ProjectsService {
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly customers: CustomersService,
     private readonly notifications: NotificationsService,
+    private readonly cache: AppCacheService,
   ) {}
 
   /** Shared by list and export/dashboard: applies the row-ownership lock. */
@@ -50,7 +52,8 @@ export class ProjectsService {
   }
 
   findAll(user: AuthUser, filters: { ownerId?: number; stage?: string; search?: string }) {
-    return this.buildQuery(user, filters).getMany();
+    const cacheKey = `list:${user.role}:${user.id}:owner=${filters.ownerId ?? 'all'}:stage=${filters.stage ?? 'all'}:q=${(filters.search ?? '').trim().toLowerCase()}`;
+    return this.cache.getOrSet('projects', cacheKey, () => this.buildQuery(user, filters).getMany());
   }
 
   async findOne(user: AuthUser, id: string) {
@@ -114,6 +117,7 @@ export class ProjectsService {
     if (dto.simulationCount && dto.simulationCount > 0) {
       await this.syncSimulations(saved.id, dto.simulationCount, dto.simulationTitles);
     }
+    await this.cache.invalidate('projects', 'customers', 'dashboard');
     const createdProject = await this.findOne(user, saved.id);
     const bdName = createdProject.owner?.fullName || 'BD';
     await this.notifications.notifyRole(
@@ -152,12 +156,14 @@ export class ProjectsService {
     if (dto.simulationCount !== undefined) {
       await this.syncSimulations(id, dto.simulationCount);
     }
+    await this.cache.invalidate('projects', 'customers', 'dashboard');
     return this.findOne(user, id);
   }
 
   async remove(user: AuthUser, id: string) {
     await this.findOne(user, id);
     await this.repo.delete(id);
+    await this.cache.invalidate('projects', 'customers', 'dashboard');
     return { deleted: true };
   }
 
@@ -166,6 +172,7 @@ export class ProjectsService {
     const saved = await this.activities.save(
       this.activities.create({ projectId: id, userId: user.id, remarks, stageSnapshot: project.stage }),
     );
+    await this.cache.invalidate('projects', 'dashboard');
     const full = await this.activities.findOneOrFail({ where: { id: saved.id }, relations: { user: true } });
     return { ...full, user: { id: full.user.id, fullName: full.user.fullName } };
   }
@@ -201,22 +208,29 @@ export class ProjectsService {
     }
   }
 
-  async findForIot(search?: string) {
-    const qb = this.repo
-      .createQueryBuilder('p')
-      .innerJoinAndSelect('p.simulations', 'simulations')
-      .leftJoinAndSelect('simulations.reports', 'reports')
-      .leftJoinAndSelect('p.customer', 'customer')
-      .leftJoin('p.owner', 'owner')
-      .addSelect(['owner.id', 'owner.fullName'])
-      .leftJoin('simulations.assignedTo', 'simAssignee')
-      .addSelect(['simAssignee.id', 'simAssignee.fullName']);
-    if (search) {
-      qb.andWhere('(p.projectName ILIKE :s OR customer.companyName ILIKE :s OR p.projectCode ILIKE :s)', {
-        s: `%${search}%`,
-      });
-    }
-    return qb.orderBy('p.updatedAt', 'DESC').addOrderBy('simulations.simulationNumber', 'ASC').addOrderBy('reports.version', 'ASC').getMany();
+  findForIot(search?: string) {
+    const cacheKey = `iot:q=${(search ?? '').trim().toLowerCase()}`;
+    return this.cache.getOrSet('projects', cacheKey, () => {
+      const qb = this.repo
+        .createQueryBuilder('p')
+        .innerJoinAndSelect('p.simulations', 'simulations')
+        .leftJoinAndSelect('simulations.reports', 'reports')
+        .leftJoinAndSelect('p.customer', 'customer')
+        .leftJoin('p.owner', 'owner')
+        .addSelect(['owner.id', 'owner.fullName'])
+        .leftJoin('simulations.assignedTo', 'simAssignee')
+        .addSelect(['simAssignee.id', 'simAssignee.fullName']);
+      if (search) {
+        qb.andWhere('(p.projectName ILIKE :s OR customer.companyName ILIKE :s OR p.projectCode ILIKE :s)', {
+          s: `%${search}%`,
+        });
+      }
+      return qb
+        .orderBy('p.updatedAt', 'DESC')
+        .addOrderBy('simulations.simulationNumber', 'ASC')
+        .addOrderBy('reports.version', 'ASC')
+        .getMany();
+    });
   }
 
   async claimSimulation(user: AuthUser, simId: number) {
@@ -230,6 +244,7 @@ export class ProjectsService {
       assignedToId: user.id,
       claimedAt: new Date(),
     });
+    await this.cache.invalidate('projects', 'dashboard');
     return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true } });
   }
 
@@ -247,6 +262,7 @@ export class ProjectsService {
       assignedToId: null,
       claimedAt: null,
     });
+    await this.cache.invalidate('projects', 'dashboard');
     return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true } });
   }
 
@@ -261,6 +277,7 @@ export class ProjectsService {
       drawingFilePath: file.path,
       drawingDescription: description?.trim() || null,
     });
+    await this.cache.invalidate('projects');
     return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true, reports: true } });
   }
 
@@ -304,6 +321,7 @@ export class ProjectsService {
       status: 'COMPLETED',
       completedAt: new Date(),
     });
+    await this.cache.invalidate('projects', 'dashboard');
     return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true, reports: true } });
   }
 
@@ -337,6 +355,7 @@ export class ProjectsService {
         uploadedById: user.id,
       }),
     );
+    await this.cache.invalidate('projects');
     return this.simulations.findOne({ where: { id: simId }, relations: { assignedTo: true, reports: true } });
   }
 
@@ -346,7 +365,11 @@ export class ProjectsService {
     return { fileName: report.fileName, filePath: report.filePath };
   }
 
-  async getIotProfileStats(userId: number) {
+  getIotProfileStats(userId: number) {
+    return this.cache.getOrSet('projects', `iot-stats:${userId}`, () => this.fetchIotProfileStats(userId));
+  }
+
+  private async fetchIotProfileStats(userId: number) {
     const sims = await this.simulations
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.project', 'project')

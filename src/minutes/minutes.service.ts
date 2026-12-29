@@ -2,19 +2,25 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthUser } from '../auth/auth.guards';
+import { AppCacheService } from '../common/app-cache.service';
 import { MinuteMeeting, MinuteTeam } from './minute-meeting.entity';
 
 @Injectable()
 export class MinutesService {
-  constructor(@InjectRepository(MinuteMeeting) private readonly repo: Repository<MinuteMeeting>) {}
+  constructor(
+    @InjectRepository(MinuteMeeting) private readonly repo: Repository<MinuteMeeting>,
+    private readonly cache: AppCacheService,
+  ) {}
 
   list(team?: MinuteTeam) {
-    const qb = this.repo
-      .createQueryBuilder('m')
-      .leftJoin('m.createdBy', 'u')
-      .addSelect(['u.id', 'u.fullName', 'u.role']);
-    if (team) qb.where('m.team = :team', { team });
-    return qb.orderBy('m.createdAt', 'DESC').getMany();
+    return this.cache.getOrSet('minutes', `list:${team ?? 'all'}`, () => {
+      const qb = this.repo
+        .createQueryBuilder('m')
+        .leftJoin('m.createdBy', 'u')
+        .addSelect(['u.id', 'u.fullName', 'u.role']);
+      if (team) qb.where('m.team = :team', { team });
+      return qb.orderBy('m.createdAt', 'DESC').getMany();
+    });
   }
 
   async createBd(
@@ -45,6 +51,7 @@ export class MinutesService {
         createdById: user.id,
       }),
     );
+    await this.cache.invalidate('minutes');
     return this.repo.findOne({ where: { id: saved.id }, relations: { createdBy: true } });
   }
 
@@ -72,6 +79,7 @@ export class MinutesService {
     if (body.customerId !== undefined) m.customerId = body.customerId?.trim() || null;
     if (body.projectId !== undefined) m.projectId = body.projectId?.trim() || null;
     await this.repo.save(m);
+    await this.cache.invalidate('minutes');
     return this.repo.findOne({ where: { id }, relations: { createdBy: true } });
   }
 
@@ -91,6 +99,7 @@ export class MinutesService {
         createdById: user.id,
       }),
     );
+    await this.cache.invalidate('minutes');
     return this.repo.findOne({ where: { id: saved.id }, relations: { createdBy: true } });
   }
 
