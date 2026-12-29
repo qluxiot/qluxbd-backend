@@ -29,17 +29,18 @@ export class UsersService {
     return this.repo
       .createQueryBuilder('u')
       .addSelect('u.passwordHash')
-      .where('LOWER(u.email) = LOWER(:email)', { email })
+      .where('LOWER(TRIM(u.email)) = LOWER(TRIM(:email))', { email })
       .getOne();
   }
 
   async create(input: CreateUserInput) {
-    if (await this.repo.exists({ where: { email: input.email.toLowerCase() } })) {
+    const email = input.email.trim().toLowerCase();
+    if (await this.repo.exists({ where: { email } })) {
       throw new ConflictException('Email already in use');
     }
     const user = this.repo.create({
-      fullName: input.fullName,
-      email: input.email.toLowerCase(),
+      fullName: input.fullName.trim(),
+      email,
       role: input.role,
       passwordHash: await bcrypt.hash(input.password, 10),
     });
@@ -82,11 +83,14 @@ export class UsersService {
   ) {
     const user = await this.findOne(id);
     if (patch.fullName !== undefined) user.fullName = patch.fullName;
-    if (patch.email !== undefined && patch.email.toLowerCase() !== user.email.toLowerCase()) {
-      if (await this.repo.exists({ where: { email: patch.email.toLowerCase() } })) {
-        throw new ConflictException('Username/Email already in use');
+    if (patch.email !== undefined) {
+      const normalized = patch.email.trim().toLowerCase();
+      if (normalized !== user.email.toLowerCase()) {
+        if (await this.repo.exists({ where: { email: normalized } })) {
+          throw new ConflictException('Username/Email already in use');
+        }
+        user.email = normalized;
       }
-      user.email = patch.email.toLowerCase();
     }
     if (patch.role !== undefined) user.role = patch.role;
     if (patch.isActive !== undefined) user.isActive = patch.isActive;

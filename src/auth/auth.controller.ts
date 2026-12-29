@@ -7,7 +7,7 @@ import { AuthService } from './auth.service';
 
 class LoginDto {
   @IsString() email: string;
-  @IsString() password: string;00
+  @IsString() password: string;
 }
 
 @Controller('auth')
