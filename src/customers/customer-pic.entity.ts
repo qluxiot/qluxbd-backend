@@ -28,4 +28,10 @@ export class CustomerPic {
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   designation: string | null;
+
+  @Column({ name: 'customer_type', type: 'varchar', length: 50, nullable: true })
+  customerType: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  remarks: string | null;
 }

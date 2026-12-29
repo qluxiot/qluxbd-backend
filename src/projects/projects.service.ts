@@ -66,8 +66,8 @@ export class ProjectsService {
   }
 
   private validateStage(stage: string, lostReason: string | null | undefined) {
-    if (stage === 'Closed Lost' && !lostReason?.trim()) {
-      throw new BadRequestException('lostReason is required when stage is Closed Lost');
+    if ((stage === 'Unsuccessful' || stage === 'Closed Lost') && !lostReason?.trim()) {
+      throw new BadRequestException('lostReason is required when stage is Unsuccessful');
     }
   }
 
@@ -88,6 +88,7 @@ export class ProjectsService {
         estimatedCompletionDate: dto.estimatedCompletionDate ?? null,
         stage,
         progressPercentage: dto.progressPercentage ?? STAGE_PROGRESS[stage as Stage],
+        progressRemark: dto.progressRemark ?? null,
         lostReason: dto.lostReason ?? null,
         nextFollowUpDate: dto.nextFollowUpDate ?? null,
       }),
@@ -122,9 +123,10 @@ export class ProjectsService {
       estimatedCompletionDate: dto.estimatedCompletionDate,
       nextFollowUpDate: dto.nextFollowUpDate,
       stage,
-      lostReason: stage === 'Closed Lost' ? lostReason : null,
+      lostReason: stage === 'Unsuccessful' || stage === 'Closed Lost' ? lostReason : null,
       progressPercentage:
         dto.progressPercentage ?? (stageChanged ? STAGE_PROGRESS[stage as Stage] : project.progressPercentage),
+      progressRemark: dto.progressRemark,
     };
     const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     if (Object.keys(clean).length > 0) {

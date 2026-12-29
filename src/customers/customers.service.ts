@@ -70,6 +70,8 @@ export class CustomersService {
           companyName: dto.companyName,
           address: dto.address,
           stateRegion: dto.stateRegion ?? null,
+          customerType: dto.customerType ?? null,
+          remarks: dto.remarks ?? null,
           ownerId,
           pics: this.toPics(dto.pics),
         }),
@@ -86,6 +88,8 @@ export class CustomersService {
       if (dto.companyName !== undefined) customer.companyName = dto.companyName;
       if (dto.address !== undefined) customer.address = dto.address;
       if (dto.stateRegion !== undefined) customer.stateRegion = dto.stateRegion;
+      if (dto.customerType !== undefined) customer.customerType = dto.customerType;
+      if (dto.remarks !== undefined) customer.remarks = dto.remarks;
       if (user.role === 'SUPER_ADMIN' && dto.ownerId) customer.ownerId = dto.ownerId;
       const { pics: _old, ...rest } = customer;
       await m.save(Customer, rest as Customer);

@@ -70,6 +70,9 @@ export class Project {
   @Column({ name: 'progress_percentage', type: 'smallint', default: 10 })
   progressPercentage: number;
 
+  @Column({ name: 'progress_remark', type: 'text', nullable: true })
+  progressRemark: string | null;
+
   @Column({ name: 'lost_reason', type: 'text', nullable: true })
   lostReason: string | null;
 

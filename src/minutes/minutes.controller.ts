@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   Res,
@@ -52,9 +53,38 @@ export class MinutesController {
   @Post('bd')
   createBd(
     @CurrentUser() user: AuthUser,
-    @Body() body: { agenda: string; meetingDate?: string; venue?: string; discussions?: string; action?: string },
+    @Body()
+    body: {
+      agenda: string;
+      meetingDate?: string;
+      venue?: string;
+      discussions?: string;
+      action?: string;
+      customerType?: string;
+      customerId?: number;
+      projectId?: number;
+    },
   ) {
     return this.minutes.createBd(user, body);
+  }
+
+  @Roles('BD', 'SUPER_ADMIN')
+  @Patch('bd/:id')
+  updateBd(
+    @Param('id', ParseIntPipe) id: number,
+    @Body()
+    body: {
+      agenda?: string;
+      meetingDate?: string;
+      venue?: string;
+      discussions?: string;
+      action?: string;
+      customerType?: string;
+      customerId?: number;
+      projectId?: number;
+    },
+  ) {
+    return this.minutes.updateBd(id, body);
   }
 
   @Roles('IOT', 'SUPER_ADMIN')

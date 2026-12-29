@@ -24,6 +24,7 @@ export class CreateProjectDto {
   @IsOptional() @IsDateString() estimatedCompletionDate?: string;
   @IsOptional() @IsIn(STAGES) stage?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100) progressPercentage?: number;
+  @IsOptional() @IsString() progressRemark?: string;
   @IsOptional() @IsString() lostReason?: string;
   @IsOptional() @IsDateString() nextFollowUpDate?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(200) simulationCount?: number;
@@ -39,6 +40,7 @@ export class UpdateProjectDto {
   @IsOptional() @IsDateString() estimatedCompletionDate?: string;
   @IsOptional() @IsIn(STAGES) stage?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100) progressPercentage?: number;
+  @IsOptional() @IsString() progressRemark?: string;
   @IsOptional() @IsString() lostReason?: string;
   @IsOptional() @IsDateString() nextFollowUpDate?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(200) simulationCount?: number;

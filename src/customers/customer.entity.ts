@@ -28,6 +28,12 @@ export class Customer {
   @Column({ name: 'state_region', type: 'varchar', length: 100, nullable: true })
   stateRegion: string | null;
 
+  @Column({ name: 'customer_type', type: 'varchar', length: 50, nullable: true })
+  customerType: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  remarks: string | null;
+
   @Column({ name: 'owner_id' })
   ownerId: number;
 

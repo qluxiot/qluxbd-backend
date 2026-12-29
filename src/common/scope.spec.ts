@@ -14,8 +14,8 @@ describe('ownerScope', () => {
 describe('stages', () => {
   it('maps every stage to a progress value', () => {
     expect(STAGES).toHaveLength(10);
-    expect(STAGE_PROGRESS['Closed Lost']).toBe(0);
-    expect(STAGE_PROGRESS.Completed).toBe(100);
+    expect(STAGE_PROGRESS['Unsuccessful']).toBe(0);
+    expect(STAGE_PROGRESS['Delivery & Installation / Testing (T&C)']).toBe(100);
   });
   it('keeps won and pipeline stages disjoint', () => {
     expect(PIPELINE_STAGES.filter((s) => WON_STAGES.includes(s))).toEqual([]);

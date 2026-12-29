@@ -11,7 +11,7 @@ import { ProjectsService } from '../projects/projects.service';
 import { User } from '../users/user.entity';
 
 const todayMY = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
-const isActive = (p: Project) => p.stage !== 'Closed Lost' && p.stage !== 'Completed';
+const isActive = (p: Project) => p.stage !== 'Unsuccessful' && p.stage !== 'Closed Lost' && p.stage !== 'Completed';
 const isOverdue = (p: Project, today: string) =>
   isActive(p) && !!p.nextFollowUpDate && p.nextFollowUpDate < today;
 const isDue = (p: Project, today: string) =>

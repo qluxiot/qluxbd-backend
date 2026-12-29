@@ -19,7 +19,16 @@ export class MinutesService {
 
   async createBd(
     user: AuthUser,
-    body: { agenda: string; meetingDate?: string; venue?: string; discussions?: string; action?: string },
+    body: {
+      agenda: string;
+      meetingDate?: string;
+      venue?: string;
+      discussions?: string;
+      action?: string;
+      customerType?: string;
+      customerId?: number;
+      projectId?: number;
+    },
   ) {
     if (!body.agenda?.trim()) throw new BadRequestException('Agenda is required');
     const saved = await this.repo.save(
@@ -30,10 +39,40 @@ export class MinutesService {
         venue: body.venue?.trim() || null,
         discussions: body.discussions?.trim() || null,
         action: body.action?.trim() || null,
+        customerType: body.customerType || null,
+        customerId: body.customerId ? Number(body.customerId) : null,
+        projectId: body.projectId ? Number(body.projectId) : null,
         createdById: user.id,
       }),
     );
     return this.repo.findOne({ where: { id: saved.id }, relations: { createdBy: true } });
+  }
+
+  async updateBd(
+    id: number,
+    body: {
+      agenda?: string;
+      meetingDate?: string;
+      venue?: string;
+      discussions?: string;
+      action?: string;
+      customerType?: string;
+      customerId?: number;
+      projectId?: number;
+    },
+  ) {
+    const m = await this.repo.findOne({ where: { id } });
+    if (!m) throw new NotFoundException('Minute meeting not found');
+    if (body.agenda !== undefined) m.agenda = body.agenda.trim();
+    if (body.meetingDate !== undefined) m.meetingDate = body.meetingDate || null;
+    if (body.venue !== undefined) m.venue = body.venue?.trim() || null;
+    if (body.discussions !== undefined) m.discussions = body.discussions?.trim() || null;
+    if (body.action !== undefined) m.action = body.action?.trim() || null;
+    if (body.customerType !== undefined) m.customerType = body.customerType || null;
+    if (body.customerId !== undefined) m.customerId = body.customerId ? Number(body.customerId) : null;
+    if (body.projectId !== undefined) m.projectId = body.projectId ? Number(body.projectId) : null;
+    await this.repo.save(m);
+    return this.repo.findOne({ where: { id }, relations: { createdBy: true } });
   }
 
   async createIot(

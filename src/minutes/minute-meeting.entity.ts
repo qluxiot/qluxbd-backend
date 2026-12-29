@@ -26,6 +26,15 @@ export class MinuteMeeting {
   @Column({ type: 'text', nullable: true })
   action: string | null;
 
+  @Column({ name: 'customer_type', type: 'varchar', length: 50, nullable: true })
+  customerType: string | null;
+
+  @Column({ name: 'customer_id', type: 'int', nullable: true })
+  customerId: number | null;
+
+  @Column({ name: 'project_id', type: 'int', nullable: true })
+  projectId: number | null;
+
   @Column({ name: 'file_name', type: 'varchar', length: 255, nullable: true })
   fileName: string | null;
 
