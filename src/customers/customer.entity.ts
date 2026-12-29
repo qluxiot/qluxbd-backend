@@ -13,8 +13,8 @@ import { CustomerPic } from './customer-pic.entity';
 
 @Entity('customers')
 export class Customer {
-  @PrimaryGeneratedColumn()
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
   @Column({ name: 'customer_code', length: 30, unique: true })
   customerCode: string;

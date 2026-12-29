@@ -17,15 +17,15 @@ import { ProjectSimulation } from './project-simulation.entity';
 
 @Entity('projects')
 export class Project {
-  @PrimaryGeneratedColumn()
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
   @Column({ name: 'project_code', length: 30, unique: true })
   projectCode: string;
 
   @Index()
-  @Column({ name: 'customer_id' })
-  customerId: number;
+  @Column({ name: 'customer_id', type: 'uuid' })
+  customerId: string;
 
   @ManyToOne(() => Customer, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'customer_id' })

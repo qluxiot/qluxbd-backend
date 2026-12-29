@@ -7,8 +7,8 @@ export class ProjectActivity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ name: 'project_id' })
-  projectId: number;
+  @Column({ name: 'project_id', type: 'uuid' })
+  projectId: string;
 
   @ManyToOne(() => Project, (p) => p.activities, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'project_id' })

@@ -7,8 +7,8 @@ export class CustomerPic {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ name: 'customer_id' })
-  customerId: number;
+  @Column({ name: 'customer_id', type: 'uuid' })
+  customerId: string;
 
   @ManyToOne(() => Customer, (c) => c.pics, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'customer_id' })

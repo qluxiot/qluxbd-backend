@@ -3,7 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import type { AuthUser } from '../auth/auth.guards';
 import { ownerScope } from '../common/scope';
+import { generateCustomerCode } from '../projects/project-code';
 import { Project } from '../projects/project.entity';
+import { User } from '../users/user.entity';
 import { Customer } from './customer.entity';
 import { CustomerPic } from './customer-pic.entity';
 import { CreateCustomerDto, PicDto, UpdateCustomerDto } from './customers.dto';
@@ -13,6 +15,7 @@ export class CustomersService {
   constructor(
     @InjectRepository(Customer) private readonly repo: Repository<Customer>,
     @InjectRepository(Project) private readonly projects: Repository<Project>,
+    @InjectRepository(User) private readonly users: Repository<User>,
     private readonly ds: DataSource,
   ) {}
 
@@ -43,9 +46,9 @@ export class CustomersService {
           .addSelect('COALESCE(SUM(p.projectValue), 0)', 'total')
           .where('p.customerId IN (:...ids)', { ids })
           .groupBy('p.customerId')
-          .getRawMany<{ customerId: number; count: string; total: string }>()
+          .getRawMany<{ customerId: string; count: string; total: string }>()
       : [];
-    const map = new Map(totals.map((t) => [Number(t.customerId), t]));
+    const map = new Map(totals.map((t) => [String(t.customerId), t]));
     return customers.map((c) => ({
       ...c,
       projectCount: Number(map.get(c.id)?.count ?? 0),
@@ -54,19 +57,32 @@ export class CustomersService {
   }
 
   /** Loads a customer the user may access, or throws. */
-  async getOwned(user: AuthUser, id: number) {
+  async getOwned(user: AuthUser, id: string) {
     const customer = await this.repo.findOne({ where: { id }, relations: { pics: true } });
     if (!customer) throw new NotFoundException('Customer not found');
     if (user.role === 'BD' && customer.ownerId !== user.id) throw new ForbiddenException();
     return customer;
   }
 
+  private async nextUniqueCode(ownerFullName?: string | null): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = generateCustomerCode(ownerFullName);
+      if (!(await this.repo.exists({ where: { customerCode: code } }))) {
+        return code;
+      }
+    }
+    return generateCustomerCode(ownerFullName);
+  }
+
   async create(user: AuthUser, dto: CreateCustomerDto) {
     const ownerId = user.role === 'SUPER_ADMIN' && dto.ownerId ? dto.ownerId : user.id;
+    const owner = await this.users.findOne({ where: { id: ownerId } });
+    const customerCode = await this.nextUniqueCode(owner?.fullName);
+
     const id = await this.ds.transaction(async (m) => {
       const saved = await m.save(
         Object.assign(new Customer(), {
-          customerCode: `TMP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          customerCode,
           companyName: dto.companyName,
           address: dto.address,
           stateRegion: dto.stateRegion ?? null,
@@ -76,13 +92,12 @@ export class CustomersService {
           pics: this.toPics(dto.pics),
         }),
       );
-      await m.update(Customer, saved.id, { customerCode: `QLUX-C${String(saved.id).padStart(4, '0')}` });
       return saved.id;
     });
     return this.getOwned(user, id);
   }
 
-  async update(user: AuthUser, id: number, dto: UpdateCustomerDto) {
+  async update(user: AuthUser, id: string, dto: UpdateCustomerDto) {
     const customer = await this.getOwned(user, id);
     await this.ds.transaction(async (m) => {
       if (dto.companyName !== undefined) customer.companyName = dto.companyName;
@@ -101,7 +116,7 @@ export class CustomersService {
     return this.getOwned(user, id);
   }
 
-  async remove(user: AuthUser, id: number) {
+  async remove(user: AuthUser, id: string) {
     await this.getOwned(user, id);
     await this.repo.delete(id);
     return { deleted: true };

@@ -9,7 +9,8 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import type { Role } from '../users/user.entity';
+import { DataSource } from 'typeorm';
+import { User, type Role } from '../users/user.entity';
 
 export interface AuthUser {
   id: number;
@@ -25,7 +26,10 @@ export const CurrentUser = createParamDecorator(
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly ds: DataSource,
+  ) {}
 
   async canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest();
@@ -33,7 +37,12 @@ export class JwtAuthGuard implements CanActivate {
     if (type !== 'Bearer' || !token) throw new UnauthorizedException();
     try {
       const payload = await this.jwt.verifyAsync<{ sub: number; role: Role }>(token);
-      req.user = { id: payload.sub, role: payload.role } satisfies AuthUser;
+      const user = await this.ds.getRepository(User).findOne({
+        where: { id: payload.sub, isActive: true },
+        select: { id: true, role: true },
+      });
+      if (!user) throw new UnauthorizedException();
+      req.user = { id: user.id, role: user.role } satisfies AuthUser;
       return true;
     } catch {
       throw new UnauthorizedException();

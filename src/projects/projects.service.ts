@@ -6,7 +6,9 @@ import { ownerScope } from '../common/scope';
 import { Stage, STAGE_PROGRESS } from '../common/stages';
 import { CustomersService } from '../customers/customers.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { User } from '../users/user.entity';
 import { ProjectActivity } from './project-activity.entity';
+import { generateProjectCode } from './project-code';
 import { ProjectSimulation } from './project-simulation.entity';
 import { Project } from './project.entity';
 import { CreateProjectDto, UpdateProjectDto } from './projects.dto';
@@ -19,6 +21,7 @@ export class ProjectsService {
     @InjectRepository(ProjectActivity) private readonly activities: Repository<ProjectActivity>,
     @InjectRepository(ProjectSimulation) private readonly simulations: Repository<ProjectSimulation>,
     @InjectRepository(SimulationReport) private readonly reports: Repository<SimulationReport>,
+    @InjectRepository(User) private readonly users: Repository<User>,
     private readonly customers: CustomersService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -50,7 +53,7 @@ export class ProjectsService {
     return this.buildQuery(user, filters).getMany();
   }
 
-  async findOne(user: AuthUser, id: number) {
+  async findOne(user: AuthUser, id: string) {
     const project = await this.buildQuery({ ...user, role: 'SUPER_ADMIN' }).andWhere('p.id = :id', { id }).getOne();
     if (!project) throw new NotFoundException('Project not found');
     if (user.role === 'BD' && project.ownerId !== user.id) throw new ForbiddenException();
@@ -71,13 +74,27 @@ export class ProjectsService {
     }
   }
 
+  private async nextUniqueCode(customerCode: string | null | undefined, ownerFullName?: string | null): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = generateProjectCode(customerCode, ownerFullName);
+      if (!(await this.repo.exists({ where: { projectCode: code } }))) {
+        return code;
+      }
+    }
+    return generateProjectCode(customerCode, ownerFullName);
+  }
+
   async create(user: AuthUser, dto: CreateProjectDto) {
     const customer = await this.customers.getOwned(user, dto.customerId);
     const stage = dto.stage ?? 'Lead / Inquiry';
     this.validateStage(stage, dto.lostReason);
+
+    const owner = await this.users.findOne({ where: { id: customer.ownerId } });
+    const projectCode = await this.nextUniqueCode(customer.customerCode, owner?.fullName);
+
     const saved = await this.repo.save(
       this.repo.create({
-        projectCode: `TMP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        projectCode,
         customerId: customer.id,
         ownerId: customer.ownerId,
         projectName: dto.projectName,
@@ -93,7 +110,7 @@ export class ProjectsService {
         nextFollowUpDate: dto.nextFollowUpDate ?? null,
       }),
     );
-    await this.repo.update(saved.id, { projectCode: `QLUX-P${String(saved.id).padStart(4, '0')}` });
+
     if (dto.simulationCount && dto.simulationCount > 0) {
       await this.syncSimulations(saved.id, dto.simulationCount, dto.simulationTitles);
     }
@@ -108,7 +125,7 @@ export class ProjectsService {
     return createdProject;
   }
 
-  async update(user: AuthUser, id: number, dto: UpdateProjectDto) {
+  async update(user: AuthUser, id: string, dto: UpdateProjectDto) {
     const project = await this.findOne(user, id);
     const stageChanged = dto.stage !== undefined && dto.stage !== project.stage;
     const stage = dto.stage ?? project.stage;
@@ -138,13 +155,13 @@ export class ProjectsService {
     return this.findOne(user, id);
   }
 
-  async remove(user: AuthUser, id: number) {
+  async remove(user: AuthUser, id: string) {
     await this.findOne(user, id);
     await this.repo.delete(id);
     return { deleted: true };
   }
 
-  async addActivity(user: AuthUser, id: number, remarks: string) {
+  async addActivity(user: AuthUser, id: string, remarks: string) {
     const project = await this.findOne(user, id);
     const saved = await this.activities.save(
       this.activities.create({ projectId: id, userId: user.id, remarks, stageSnapshot: project.stage }),
@@ -153,7 +170,7 @@ export class ProjectsService {
     return { ...full, user: { id: full.user.id, fullName: full.user.fullName } };
   }
 
-  private async syncSimulations(projectId: number, targetCount: number, titles?: string[]) {
+  private async syncSimulations(projectId: string, targetCount: number, titles?: string[]) {
     const existing = await this.simulations.find({
       where: { projectId },
       order: { simulationNumber: 'ASC' },

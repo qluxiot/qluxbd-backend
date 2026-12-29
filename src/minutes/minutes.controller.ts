@@ -61,8 +61,8 @@ export class MinutesController {
       discussions?: string;
       action?: string;
       customerType?: string;
-      customerId?: number;
-      projectId?: number;
+      customerId?: string;
+      projectId?: string;
     },
   ) {
     return this.minutes.createBd(user, body);
@@ -80,8 +80,8 @@ export class MinutesController {
       discussions?: string;
       action?: string;
       customerType?: string;
-      customerId?: number;
-      projectId?: number;
+      customerId?: string;
+      projectId?: string;
     },
   ) {
     return this.minutes.updateBd(id, body);

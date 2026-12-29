@@ -21,8 +21,8 @@ export class ProjectSimulation {
   id: number;
 
   @Index()
-  @Column({ name: 'project_id' })
-  projectId: number;
+  @Column({ name: 'project_id', type: 'uuid' })
+  projectId: string;
 
   @ManyToOne(() => Project, (p) => p.simulations, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'project_id' })

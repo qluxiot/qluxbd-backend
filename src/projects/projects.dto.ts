@@ -7,6 +7,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -15,7 +16,7 @@ import {
 import { STAGES } from '../common/stages';
 
 export class CreateProjectDto {
-  @IsInt() customerId: number;
+  @IsUUID() customerId: string;
   @IsString() @MaxLength(200) projectName: string;
   @IsString() siteLocation: string;
   @IsArray() @IsString({ each: true }) productsOffered: string[];

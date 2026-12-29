@@ -26,8 +26,8 @@ export class MinutesService {
       discussions?: string;
       action?: string;
       customerType?: string;
-      customerId?: number;
-      projectId?: number;
+      customerId?: string;
+      projectId?: string;
     },
   ) {
     if (!body.agenda?.trim()) throw new BadRequestException('Agenda is required');
@@ -40,8 +40,8 @@ export class MinutesService {
         discussions: body.discussions?.trim() || null,
         action: body.action?.trim() || null,
         customerType: body.customerType || null,
-        customerId: body.customerId ? Number(body.customerId) : null,
-        projectId: body.projectId ? Number(body.projectId) : null,
+        customerId: body.customerId?.trim() || null,
+        projectId: body.projectId?.trim() || null,
         createdById: user.id,
       }),
     );
@@ -57,8 +57,8 @@ export class MinutesService {
       discussions?: string;
       action?: string;
       customerType?: string;
-      customerId?: number;
-      projectId?: number;
+      customerId?: string;
+      projectId?: string;
     },
   ) {
     const m = await this.repo.findOne({ where: { id } });
@@ -69,8 +69,8 @@ export class MinutesService {
     if (body.discussions !== undefined) m.discussions = body.discussions?.trim() || null;
     if (body.action !== undefined) m.action = body.action?.trim() || null;
     if (body.customerType !== undefined) m.customerType = body.customerType || null;
-    if (body.customerId !== undefined) m.customerId = body.customerId ? Number(body.customerId) : null;
-    if (body.projectId !== undefined) m.projectId = body.projectId ? Number(body.projectId) : null;
+    if (body.customerId !== undefined) m.customerId = body.customerId?.trim() || null;
+    if (body.projectId !== undefined) m.projectId = body.projectId?.trim() || null;
     await this.repo.save(m);
     return this.repo.findOne({ where: { id }, relations: { createdBy: true } });
   }
